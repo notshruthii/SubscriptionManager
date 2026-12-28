@@ -14,7 +14,7 @@ class MonthlySubscription : Subscription, IRenewable
             Console.WriteLine("Cannot renew a cancelled subscription.");
             return;
         }
-        SetRenewalDate(NextRenewalDate.AddMonths(1));
+        AdvanceRenewalDate(1);
         Console.WriteLine($"{Service} renewed.");
     }
 }
