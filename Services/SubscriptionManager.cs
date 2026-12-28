@@ -7,15 +7,8 @@ class SubscriptionManager
     private readonly List<Subscription> _subscriptions = new List<Subscription>();
     private readonly Wallet _wallet;
     private const decimal SpendingLimit = 2000;
-    public bool IsExpired => false;
-    private readonly int billingDay = DateTime.Today.Day;
 
-    protected void AdvanceRenewalDate(int months)
-    {
-        DateTime next = nextRenewalDate.AddMonths(months);
-        int day = Math.Min(billingDay, DateTime.DaysInMonth(next.Year, next.Month));
-        nextRenewalDate = new DateTime(next.Year, next.Month, day);
-    }
+
     public SubscriptionManager(Wallet wallet)
     {
         _wallet = wallet ?? throw new ArgumentNullException(nameof(wallet));

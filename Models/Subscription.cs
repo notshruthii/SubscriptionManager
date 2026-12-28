@@ -9,7 +9,7 @@ abstract class Subscription
     private readonly int billingDay = DateTime.Today.Day;
     public virtual bool IsExpired => false;
 
-    public void Cancel()
+
     protected void AdvanceRenewalDate(int months)
     {
         DateTime next = nextRenewalDate.AddMonths(months);
