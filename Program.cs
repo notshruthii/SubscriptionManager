@@ -63,8 +63,9 @@ class Program
                     return;
                 }
 
-                if (type == "1") if (!manager.Add(new MonthlySubscription(name, price))) return;
-                else if (!manager.Add(new YearlySubscription(name, price))) return;
+                if (type == "1")
+                { if (!manager.Add(new MonthlySubscription(name, price))) return; }
+                else { if (!manager.Add(new YearlySubscription(name, price))) return; }
             }
             else if (type == "3")
             {
