@@ -15,8 +15,17 @@ class FreeTrial : Subscription
 
     public int DaysLeft() => (NextRenewalDate - DateTime.Today).Days;
 
+    // public override string GetSummary()
+    // {
+    //     return $"{Service,-10} FREE TRIAL, {DaysLeft()} days left";
+    // }
+    public override bool IsExpired => DaysLeft() < 0;
+
     public override string GetSummary()
     {
-        return $"{Service,-10} FREE TRIAL, {DaysLeft()} days left";
+        string status = !IsActive ? "Cancelled"
+            : IsExpired ? "Expired"
+            : $"{DaysLeft()} days left";
+        return $"{Service,-10} FREE TRIAL, {status}";
     }
 }

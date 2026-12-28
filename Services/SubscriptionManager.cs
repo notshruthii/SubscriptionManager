@@ -7,7 +7,15 @@ class SubscriptionManager
     private readonly List<Subscription> _subscriptions = new List<Subscription>();
     private readonly Wallet _wallet;
     private const decimal SpendingLimit = 2000;
+    public bool IsExpired => false;
+    private readonly int billingDay = DateTime.Today.Day;
 
+    protected void AdvanceRenewalDate(int months)
+    {
+        DateTime next = nextRenewalDate.AddMonths(months);
+        int day = Math.Min(billingDay, DateTime.DaysInMonth(next.Year, next.Month));
+        nextRenewalDate = new DateTime(next.Year, next.Month, day);
+    }
     public SubscriptionManager(Wallet wallet)
     {
         _wallet = wallet ?? throw new ArgumentNullException(nameof(wallet));
@@ -17,17 +25,20 @@ class SubscriptionManager
 
     // ---------- Basic operations ----------
 
-    public void Add(Subscription s)
+    public bool Add(Subscription s)
     {
-        bool exists = _subscriptions.Any(x =>
-            x.Service.Equals(s.Service, StringComparison.OrdinalIgnoreCase));
-
-        if (exists)
+        Subscription? existing = Find(s.Service);
+        if (existing != null)
         {
-            Console.WriteLine($"{s.Service} already exists.");
-            return;
+            if (existing.IsActive && !existing.IsExpired)
+            {
+                Console.WriteLine($"{s.Service} already exists.");
+                return false;
+            }
+            _subscriptions.Remove(existing);
         }
         _subscriptions.Add(s);
+        return true;
     }
 
     public Subscription Find(string name)

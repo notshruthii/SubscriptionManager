@@ -6,7 +6,16 @@ abstract class Subscription
     public decimal Price { get; }
     public bool IsActive => isActive;
     public DateTime NextRenewalDate => nextRenewalDate;
+    private readonly int billingDay = DateTime.Today.Day;
+    public virtual bool IsExpired => false;
 
+    public void Cancel()
+    protected void AdvanceRenewalDate(int months)
+    {
+        DateTime next = nextRenewalDate.AddMonths(months);
+        int day = Math.Min(billingDay, DateTime.DaysInMonth(next.Year, next.Month));
+        nextRenewalDate = new DateTime(next.Year, next.Month, day);
+    }
 
     public Subscription(String service, decimal price)
     {

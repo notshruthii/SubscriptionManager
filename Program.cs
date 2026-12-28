@@ -6,7 +6,6 @@ class Program
 
     static void Main()
     {
-        // Starter data so the menu isn't empty
         manager.Add(new MonthlySubscription("Netflix", 649));
         manager.Add(new YearlySubscription("Prime", 1499));
         manager.Add(new FreeTrial("Spotify", 30));
@@ -25,7 +24,8 @@ class Program
             Console.WriteLine("0. Exit");
             Console.Write("Choice: ");
 
-            string choice = Console.ReadLine();
+            string? choice = Console.ReadLine();
+            if (choice == null) return;
 
             switch (choice)
             {
@@ -63,8 +63,8 @@ class Program
                     return;
                 }
 
-                if (type == "1") manager.Add(new MonthlySubscription(name, price));
-                else manager.Add(new YearlySubscription(name, price));
+                if (type == "1") if (!manager.Add(new MonthlySubscription(name, price))) return;
+                else if (!manager.Add(new YearlySubscription(name, price))) return;
             }
             else if (type == "3")
             {
@@ -74,7 +74,7 @@ class Program
                     Console.WriteLine("Invalid number.");
                     return;
                 }
-                manager.Add(new FreeTrial(name, days));
+                if (!manager.Add(new FreeTrial(name, days))) return;
             }
             else
             {
