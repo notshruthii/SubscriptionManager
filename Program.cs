@@ -109,7 +109,7 @@ class Program
         foreach (Subscription s in list)
             Console.WriteLine($"{s.Service} on {s.NextRenewalDate:dd MMM yyyy}");
 
-        manager.WarnIfWalletShort(days);
+        Console.WriteLine(manager.WarnIfWalletShort(days));
     }
 
     static void RenewSubscription()
@@ -123,13 +123,18 @@ class Program
             return;
         }
 
-        manager.Renew(s);
+        if (s.IsActive && manager.WillBeLow(s))
+        {
+            Console.Write("Balance will be low. Continue? (y/n): ");
+            if (Console.ReadLine() != "y") return;
+        }
+        Console.WriteLine(manager.Renew(s));
     }
 
     static void CancelSubscription()
     {
         Console.Write("Service name: ");
-        manager.CancelByName(Console.ReadLine());
+        Console.WriteLine(manager.CancelByName(Console.ReadLine()));
     }
 
     static void ShowTotal()

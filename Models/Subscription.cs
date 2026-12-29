@@ -37,15 +37,11 @@ abstract class Subscription
     {
         nextRenewalDate = date;
     }
-    public void Cancel()
+    public string Cancel()
     {
-        if (!isActive)
-        {
-            Console.WriteLine("subscription is already cancelled");
-            return;
-        }
+        if (!isActive) return "Already cancelled.";
         isActive = false;
-        Console.WriteLine($"{Service} cancelled");
+        return $"{Service} cancelled.";
     }
     public virtual string GetSummary()
     {

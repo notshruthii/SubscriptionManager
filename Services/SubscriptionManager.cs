@@ -40,53 +40,30 @@ class SubscriptionManager
             x.Service.Equals(name, StringComparison.OrdinalIgnoreCase));
     }
 
-    public void CancelByName(string name)
+    public string CancelByName(string name)
     {
         Subscription s = Find(name);
-        if (s == null) Console.WriteLine("Not found.");
-        else s.Cancel();
+        if (s == null) return "Not found.";
+        return s.Cancel();
     }
 
     // ---------- Wallet-aware renewal ----------
 
-    public void Renew(Subscription s)
+    public bool WillBeLow(Subscription s)
     {
-        if (s is not IRenewable r)
-        {
-            Console.WriteLine($"{s.Service} cannot be renewed.");
-            return;
-        }
+        if (s is IRenewable r)
+            return _wallet.WillBeLowAfter(r.GetRenewalCost());
+        return false;
+    }
 
-        if (!s.IsActive)
-        {
-            Console.WriteLine("Cannot renew a cancelled subscription.");
-            return;
-        }
+    public string Renew(Subscription s)
+    {
+        if (s is not IRenewable r) return "This cannot be renewed.";
+        if (!s.IsActive) return "This subscription is cancelled.";
+        if (!_wallet.TryDeduct(r.GetRenewalCost())) return "Not enough money.";
 
-        decimal cost = r.GetRenewalCost();
-
-        if (!_wallet.CanAfford(cost))
-        {
-            Console.WriteLine($"Insufficient balance. Need Rs.{cost:F2}, have Rs.{_wallet.Balance:F2}. Please add money.");
-            return;
-        }
-
-        // Notify BEFORE renewing
-        if (_wallet.WillBeLowAfter(cost))
-        {
-            decimal after = _wallet.Balance - cost;
-            Console.WriteLine($"WARNING: balance will drop to Rs.{after:F2} (limit Rs.{_wallet.LowBalanceLimit:F2}).");
-            Console.Write("Continue with renewal? (y/n): ");
-            if (Console.ReadLine()?.Trim().ToLower() != "y")
-            {
-                Console.WriteLine("Renewal skipped.");
-                return;
-            }
-        }
-
-        _wallet.TryDeduct(cost);
-        Console.WriteLine($"Rs.{cost:F2} deducted. Balance: Rs.{_wallet.Balance:F2}");
         r.Renew();
+        return "Renewed.";
     }
 
     // Optional: renews everything that is due. Call at startup or on each menu loop.
@@ -101,18 +78,16 @@ class SubscriptionManager
     }
 
     // Call after listing upcoming renewals
-    public void WarnIfWalletShort(int days)
+    public string WarnIfWalletShort(int days)
     {
         decimal due = GetUpcomingRenewals(days)
             .OfType<IRenewable>()
             .Sum(r => r.GetRenewalCost());
 
-        if (due == 0) return;
-
-        if (!_wallet.CanAfford(due))
-            Console.WriteLine($"WARNING: Rs.{due:F2} due in {days} days but wallet has only Rs.{_wallet.Balance:F2}. Add Rs.{due - _wallet.Balance:F2}.");
-        else if (_wallet.WillBeLowAfter(due))
-            Console.WriteLine($"NOTICE: after Rs.{due:F2} in renewals, your balance will fall below Rs.{_wallet.LowBalanceLimit:F2}.");
+        if (due == 0) return "";
+        if (!_wallet.CanAfford(due)) return "Warning: not enough money for upcoming renewals.";
+        if (_wallet.WillBeLowAfter(due)) return "Notice: your balance will be low.";
+        return "";
     }
 
     // ---------- Queries ----------
