@@ -4,6 +4,7 @@ using System.Linq;
 
 class SubscriptionManager
 {
+    public IReadOnlyList<Subscription> All => _subscriptions;
     private readonly List<Subscription> _subscriptions = new List<Subscription>();
     private readonly Wallet _wallet;
     private const decimal SpendingLimit = 2000;
@@ -52,7 +53,10 @@ class SubscriptionManager
     public bool WillBeLow(Subscription s)
     {
         if (s is IRenewable r)
-            return _wallet.WillBeLowAfter(r.GetRenewalCost());
+        {
+            decimal cost = r.GetRenewalCost();
+            return _wallet.CanAfford(cost) && _wallet.WillBeLowAfter(cost);
+        }
         return false;
     }
 
