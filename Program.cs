@@ -1,168 +1,159 @@
-﻿using System;
+﻿using System.Collections.Concurrent;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 
-class Program
+var connection = Environment.GetEnvironmentVariable("SUBSCRIPTION_DB");
+if (connection == null) { Console.WriteLine("Set SUBSCRIPTION_DB first."); return; }
+
+var db = new Database(connection);
+db.CreateTables();
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(o =>
+    {
+        o.Cookie.SameSite = SameSiteMode.Strict;
+        // answer 401 instead of redirecting to a login page that doesn't exist
+        o.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = 401; return Task.CompletedTask; };
+    });
+builder.Services.AddAuthorization();
+
+var app = builder.Build();
+app.UseDefaultFiles();   // serves wwwroot/index.html
+app.UseStaticFiles();
+app.UseAuthentication();
+app.UseAuthorization();
+
+// ---------- Accounts ----------
+
+app.MapPost("/api/register", async (Credentials c, HttpContext http) =>
 {
-    static SubscriptionManager manager = new SubscriptionManager(new Wallet(1000, 200));
+    string name = (c.Username ?? "").Trim();
+    if (name.Length < 3) return Fail("Username needs at least 3 characters.");
+    if ((c.Password ?? "").Length < 8) return Fail("Password needs at least 8 characters.");
 
-    static void Main()
+    int? id = db.Register(name, c.Password!);
+    if (id == null) return Fail("That username is taken.");
+    await SignIn(http, id.Value, name);
+    return Results.Ok();
+});
+
+app.MapPost("/api/login", async (Credentials c, HttpContext http) =>
+{
+    string name = (c.Username ?? "").Trim();
+    int? id = db.Login(name, c.Password ?? "");
+    if (id == null) return Fail("Wrong username or password.");
+    await SignIn(http, id.Value, name);
+    return Results.Ok();
+});
+
+app.MapPost("/api/logout", async (HttpContext http) =>
+{
+    await http.SignOutAsync();
+    return Results.Ok();
+});
+
+// ---------- Subscriptions and wallet (login required) ----------
+
+var api = app.MapGroup("/api").RequireAuthorization();
+
+// One change at a time per user, so two quick clicks cannot overwrite each other
+var locks = new ConcurrentDictionary<int, object>();
+
+IResult Change(ClaimsPrincipal user, Func<SubscriptionManager, IResult> action)
+{
+    int id = UserId(user);
+    lock (locks.GetOrAdd(id, _ => new object()))
     {
-        manager.Add(new MonthlySubscription("Netflix", 649));
-        manager.Add(new YearlySubscription("Prime", 1499));
-        manager.Add(new FreeTrial("Spotify", 30));
-
-        while (true)
-        {
-            Console.WriteLine("\n===== SUBSCRIPTION MANAGER =====");
-            Console.WriteLine("1. Add subscription");
-            Console.WriteLine("2. Show all");
-            Console.WriteLine("3. Upcoming renewals");
-            Console.WriteLine("4. Renew");
-            Console.WriteLine("5. Cancel");
-            Console.WriteLine("6. Total spend");
-            Console.WriteLine("7. Add money to wallet");
-            Console.WriteLine("8. Wallet balance");
-            Console.WriteLine("0. Exit");
-            Console.Write("Choice: ");
-
-            string? choice = Console.ReadLine();
-            if (choice == null) return;
-
-            switch (choice)
-            {
-                case "1": AddSubscription(); break;
-                case "2": manager.PrintReport(); break;
-                case "3": ShowUpcoming(); break;
-                case "4": RenewSubscription(); break;
-                case "5": CancelSubscription(); break;
-                case "6": ShowTotal(); break;
-                case "7": AddMoney(); break;
-                case "8": Console.WriteLine($"Wallet: Rs.{manager.Wallet.Balance:F2}"); break;
-                case "0": return;
-                default: Console.WriteLine("Invalid choice."); break;
-            }
-        }
-    }
-
-    static void AddSubscription()
-    {
-        Console.WriteLine("Type: 1) Monthly  2) Yearly  3) Free trial");
-        Console.Write("Type: ");
-        string type = Console.ReadLine();
-
-        Console.Write("Service name: ");
-        string name = Console.ReadLine();
-
+        var manager = db.Load(id);
         try
         {
-            if (type == "1" || type == "2")
-            {
-                Console.Write("Price: ");
-                if (!decimal.TryParse(Console.ReadLine(), out decimal price))
-                {
-                    Console.WriteLine("Invalid price.");
-                    return;
-                }
-
-                if (type == "1")
-                { if (!manager.Add(new MonthlySubscription(name, price))) return; }
-                else { if (!manager.Add(new YearlySubscription(name, price))) return; }
-            }
-            else if (type == "3")
-            {
-                Console.Write("Trial days: ");
-                if (!int.TryParse(Console.ReadLine(), out int days))
-                {
-                    Console.WriteLine("Invalid number.");
-                    return;
-                }
-                if (!manager.Add(new FreeTrial(name, days))) return;
-            }
-            else
-            {
-                Console.WriteLine("Invalid type.");
-                return;
-            }
-            Console.WriteLine("Added.");
+            IResult result = action(manager);
+            db.Save(id, manager);
+            return result;
         }
-        catch (ArgumentException ex)
-        {
-            Console.WriteLine("Error: " + ex.Message);
-        }
-    }
-
-    static void ShowUpcoming()
-    {
-        Console.Write("Within how many days? ");
-        if (!int.TryParse(Console.ReadLine(), out int days))
-        {
-            Console.WriteLine("Invalid number.");
-            return;
-        }
-
-        var list = manager.GetUpcomingRenewals(days);
-        if (list.Count == 0)
-        {
-            Console.WriteLine("Nothing renewing in that period.");
-            return;
-        }
-
-        foreach (Subscription s in list)
-            Console.WriteLine($"{s.Service} on {s.NextRenewalDate:dd MMM yyyy}");
-
-        Console.WriteLine(manager.WarnIfWalletShort(days));
-    }
-
-    static void RenewSubscription()
-    {
-        Console.Write("Service name: ");
-        Subscription s = manager.Find(Console.ReadLine());
-
-        if (s == null)
-        {
-            Console.WriteLine("Not found.");
-            return;
-        }
-
-        if (s.IsActive && manager.WillBeLow(s))
-        {
-            Console.Write("Balance will be low. Continue? (y/n): ");
-            if (Console.ReadLine() != "y") return;
-        }
-        Console.WriteLine(manager.Renew(s));
-    }
-
-    static void CancelSubscription()
-    {
-        Console.Write("Service name: ");
-        Console.WriteLine(manager.CancelByName(Console.ReadLine()));
-    }
-
-    static void ShowTotal()
-    {
-        Console.WriteLine($"Total monthly spend: Rs.{manager.GetTotalMonthlySpend():F2}");
-
-        Subscription top = manager.GetMostExpensive();
-        if (top != null)
-            Console.WriteLine($"Most expensive: {top.Service} (Rs.{top.GetMonthlyCost():F2}/month)");
-    }
-
-    static void AddMoney()
-    {
-        Console.Write("Amount: ");
-        if (!decimal.TryParse(Console.ReadLine(), out decimal amt))
-        {
-            Console.WriteLine("Invalid amount.");
-            return;
-        }
-
-        try
-        {
-            manager.Wallet.AddFunds(amt);
-            Console.WriteLine($"Balance: Rs.{manager.Wallet.Balance:F2}");
-        }
-        catch (ArgumentException ex)
-        {
-            Console.WriteLine("Error: " + ex.Message);
-        }
+        catch (ArgumentException ex) { return Fail(ex.Message); }
     }
 }
+
+api.MapGet("/me", (ClaimsPrincipal user) =>
+{
+    var m = db.Load(UserId(user));
+    var top = m.GetMostExpensive();
+    return Results.Ok(new
+    {
+        username = user.Identity!.Name,
+        balance = m.Wallet.Balance,
+        lowLimit = m.Wallet.LowBalanceLimit,
+        totalMonthly = m.GetTotalMonthlySpend(),
+        mostExpensive = top?.Service,
+        subscriptions = m.All.Select(s => new
+        {
+            name = s.Service,
+            type = s is MonthlySubscription ? "Monthly" : s is YearlySubscription ? "Yearly" : "Free trial",
+            price = s.Price,
+            date = s.NextRenewalDate.ToString("yyyy-MM-dd"),
+            daysLeft = (s.NextRenewalDate - DateTime.Today).Days,
+            active = s.IsActive,
+            expired = s.IsExpired,
+            renewable = s.IsActive && s is IRenewable,
+            willBeLow = m.WillBeLow(s)
+        })
+    });
+});
+
+api.MapPost("/subscriptions", (NewSubscription n, ClaimsPrincipal user) => Change(user, m =>
+{
+    string name = (n.Name ?? "").Trim();
+    Subscription s = n.Type switch
+    {
+        "monthly" => new MonthlySubscription(name, n.Price),
+        "yearly" => new YearlySubscription(name, n.Price),
+        "trial" => new FreeTrial(name, n.TrialDays),
+        _ => throw new ArgumentException("Choose a type.")
+    };
+    return m.Add(s) ? Results.Ok() : Fail($"{name} already exists.");
+}));
+
+api.MapPost("/renew", (ServiceName n, ClaimsPrincipal user) => Change(user, m =>
+{
+    var s = m.Find(n.Name);
+    if (s == null) return Fail("Not found.");
+    string message = m.Renew(s);
+    return message == "Renewed." ? Results.Ok() : Fail(message);
+}));
+
+api.MapPost("/cancel", (ServiceName n, ClaimsPrincipal user) => Change(user, m =>
+{
+    m.CancelByName(n.Name);
+    return Results.Ok();
+}));
+
+api.MapPost("/wallet", (Money money, ClaimsPrincipal user) => Change(user, m =>
+{
+    m.Wallet.AddFunds(money.Amount);
+    return Results.Ok();
+}));
+
+app.Run();
+
+static int UserId(ClaimsPrincipal user) =>
+    int.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+static IResult Fail(string message) => Results.BadRequest(new { error = message });
+
+static Task SignIn(HttpContext http, int id, string name)
+{
+    var identity = new ClaimsIdentity(new[]
+    {
+        new Claim(ClaimTypes.NameIdentifier, id.ToString()),
+        new Claim(ClaimTypes.Name, name)
+    }, CookieAuthenticationDefaults.AuthenticationScheme);
+    return http.SignInAsync(new ClaimsPrincipal(identity));
+}
+
+record Credentials(string? Username, string? Password);
+record NewSubscription(string? Type, string? Name, decimal Price, int TrialDays);
+record ServiceName(string Name);
+record Money(decimal Amount);
